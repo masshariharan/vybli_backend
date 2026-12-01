@@ -48,6 +48,16 @@ const fakePrisma = {
       db.calls
         .filter((r) => matchesCall(r, where))
         .map((r) => Object.fromEntries(Object.keys(select).map((k) => [k, r[k]]))),
+    aggregate: async ({ where, _min }) => {
+      const rows = db.calls.filter((r) => matchesCall(r, where));
+      const result = {};
+      for (const field of Object.keys(_min ?? {})) {
+        result[field] = rows.length
+          ? rows.reduce((min, r) => (r[field] < min ? r[field] : min), rows[0][field])
+          : null;
+      }
+      return { _min: result };
+    },
   },
   livekitMonitorState: {
     findUnique: async ({ where }) => (where.id === 'livekit' ? db.livekitState : null),
@@ -196,6 +206,16 @@ async function test(name, fn) {
     const s = await usage.summary();
     assert.strictEqual(s.usage.total_minutes, 2);
     assert.strictEqual(s.previous_month_minutes, 20);
+  });
+
+  await test('all time adds this month and every month before it together', async () => {
+    await usage.setPlan({ plan: 'build' });
+    call({ seconds: 60 }); // this month: 2 minutes
+    lastMonthCall({ seconds: 600 }); // last month: 20 minutes
+    const s = await usage.summary();
+    assert.strictEqual(s.all_time.total_minutes, 22);
+    assert.strictEqual(s.all_time.voice_calls, 2);
+    assert.ok(s.all_time.since instanceof Date || typeof s.all_time.since === 'string');
   });
 
   console.log('\nAgainst the allowance');

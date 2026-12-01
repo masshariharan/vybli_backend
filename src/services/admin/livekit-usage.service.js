@@ -109,6 +109,15 @@ async function minutesForRange(from, to) {
   return out;
 }
 
+/** The earliest connected call on record — "all time" starts here. */
+async function earliestCallAt() {
+  const first = await prisma.call.aggregate({
+    where: { status: 'ended', durationSeconds: { gt: 0 } },
+    _min: { endedAt: true },
+  });
+  return first._min.endedAt ?? null;
+}
+
 /** Day-by-day connection-minutes this month, for the chart. */
 async function dailyChart(from, to) {
   const rows = await prisma.call.findMany({
@@ -145,14 +154,18 @@ async function summary() {
   const m = monthBounds(now);
   const prev = prevMonthBounds(now);
 
-  const [usage, prevUsage, chart] = await Promise.all([
+  const EPOCH = new Date(0);
+  const [usage, prevUsage, allTime, since, chart] = await Promise.all([
     minutesForRange(m.from, new Date(m.to.getTime() + 1)),
     minutesForRange(prev.from, prev.to),
+    minutesForRange(EPOCH, new Date(m.to.getTime() + 1)),
+    earliestCallAt(),
     dailyChart(m.from, new Date(m.to.getTime() + 1)),
   ]);
 
   const usedMinutes = usage.voice.minutes + usage.video.minutes;
   const prevMinutes = prevUsage.voice.minutes + prevUsage.video.minutes;
+  const allTimeMinutes = allTime.voice.minutes + allTime.video.minutes;
   const remaining = f.includedMinutes != null ? Math.max(0, f.includedMinutes - usedMinutes) : null;
   const percentUsed =
     f.includedMinutes > 0 ? Math.round((usedMinutes / f.includedMinutes) * 1000) / 10 : null;
@@ -184,6 +197,14 @@ async function summary() {
       video_calls: usage.video.calls,
     },
     previous_month_minutes: prevMinutes,
+    all_time: {
+      since,
+      total_minutes: allTimeMinutes,
+      voice_minutes: allTime.voice.minutes,
+      video_minutes: allTime.video.minutes,
+      voice_calls: allTime.voice.calls,
+      video_calls: allTime.video.calls,
+    },
     remaining_minutes: remaining,
     percent_used: percentUsed,
     projection: {
