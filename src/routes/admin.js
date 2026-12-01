@@ -15,6 +15,7 @@ const users = require('../services/admin/users.service');
 const messages = require('../services/admin/messages.service');
 const platform = require('../services/admin/platform.service');
 const smsUsage = require('../services/admin/sms-usage.service');
+const livekitUsage = require('../services/admin/livekit-usage.service');
 const pricingAdmin = require('../services/admin/pricing.service');
 const disconnectsAdmin = require('../services/admin/disconnects.service');
 const pricing = require('../services/pricing.service');
@@ -665,6 +666,38 @@ router.get('/calls/live', h(async (_req, res) => ok(res, await platform.liveCall
 router.get(
   '/livekit/rooms',
   h(async (_req, res) => ok(res, await platform.livekitRooms(), 'LiveKit rooms'))
+);
+
+/**
+ * Our own count of what we have put through LiveKit, against whichever plan
+ * and allowance the admin has set — see `livekit-usage.service` for why this
+ * isn't synced from LiveKit itself the way SMS usage is from Google.
+ */
+router.get(
+  '/livekit/usage',
+  h(async (_req, res) => ok(res, await livekitUsage.summary(), 'LiveKit usage'))
+);
+
+router.put(
+  '/livekit/usage/plan',
+  h(async (req, res) => {
+    const b = req.body ?? {};
+    const result = await livekitUsage.setPlan({
+      plan: b.plan,
+      included_minutes: b.included_minutes,
+      rate_per_minute_usd: b.rate_per_minute_usd,
+      usd_to_inr: b.usd_to_inr,
+    });
+    audit.write({
+      req,
+      action: 'livekit.plan_updated',
+      targetType: 'settings',
+      targetId: 'livekit_plan',
+      description: `LiveKit plan set to ${result.planLabel}, ${result.includedMinutes ?? 'unlimited'} minutes/month included`,
+      metadata: b,
+    });
+    return ok(res, result, 'Plan updated');
+  })
 );
 
 // ── Verification ────────────────────────────────────────────────────────────

@@ -1501,6 +1501,31 @@ model SmsMonitorState {
   @@map("sms_monitor_state")
 }
 
+/// The admin's own record of which LiveKit Cloud plan the project is on.
+///
+/// There is no sync here, unlike [SmsMonitorState] — LiveKit's Analytics API
+/// (the one place a plan's included allowance and billable minutes could be
+/// read back) is restricted to the Scale plan and above, and the plan itself
+/// is account-level information no API exposes. So the admin sets it once,
+/// by hand, the same way SMS pricing is set when Google's billing export
+/// is not connected. Usage against it is our own count — see
+/// `livekit-usage.service`'s `minutesForRange` — not LiveKit's ledger.
+model LivekitMonitorState {
+  id String @id @default("livekit")
+
+  /// 'build' | 'ship' | 'scale' | 'custom' — see PLAN_PRESETS in the service.
+  plan String @default("build")
+
+  /// Overrides the preset for `plan`. Null means "use the preset".
+  includedMinutes  Int?
+  ratePerMinuteUsd Decimal? @db.Decimal(10, 6)
+  usdToInr         Decimal? @db.Decimal(10, 4)
+
+  updatedAt DateTime @updatedAt
+
+  @@map("livekit_monitor_state")
+}
+
 /// A request to pay an earner's available balance out to her UPI ID, and
 /// everything that happened to it. The amount left her available balance the
 /// moment it was requested; a failure or reversal puts it back.
