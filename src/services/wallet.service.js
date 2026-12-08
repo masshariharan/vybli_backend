@@ -468,7 +468,14 @@ function assertBuyer(verified, userId) {
  * recharge settles it) with a ledger row saying why — once per purchase,
  * however often this runs. Run periodically.
  */
-async function reverseVoidedPurchases({ sinceMs = Date.now() - 30 * 86_400_000 } = {}) {
+// 29 days, not 30. Google keeps 30 days and refuses a start time even a
+// moment older — and "exactly 30 days ago" is older than that by the time
+// the request arrives, so every run was rejected with "Start time must be
+// within 30 days" and no refund was ever taken back. The check runs far more
+// often than daily, so the day given up is one already covered.
+const VOIDED_LOOKBACK_MS = 29 * 86_400_000;
+
+async function reverseVoidedPurchases({ sinceMs = Date.now() - VOIDED_LOOKBACK_MS } = {}) {
   if (env.payments.provider !== 'google_play') return 0;
   const voided = await playBillingService.listVoidedPurchases({ startTimeMs: sinceMs });
   let reversed = 0;
