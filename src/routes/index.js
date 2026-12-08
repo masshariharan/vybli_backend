@@ -33,6 +33,7 @@ const {
   verification,
   support,
 } = require('../controllers/misc.controller');
+const pushService = require('../services/push.service');
 const livekitController = require('../controllers/livekit.controller');
 const adminRoutes = require('./admin');
 
@@ -91,7 +92,17 @@ router.get('/health', async (_req, res) => {
   return res.json({
     success: true,
     message: 'Vybli API is up',
-    data: { status: 'ok', database: 'ok', latency_ms: Date.now() - started },
+    data: {
+      status: 'ok',
+      database: 'ok',
+      latency_ms: Date.now() - started,
+      // Whether this deployment can send notifications at all. A server
+      // missing its Firebase service account looks healthy in every other
+      // way — people sign in, messages arrive over the socket — and simply
+      // never notifies a phone that is asleep. `misconfigured` is a key that
+      // is set but cannot be read. Nothing secret: one word.
+      push: pushService.state(),
+    },
   });
 });
 
@@ -651,6 +662,9 @@ devs.use(authenticate);
 
 devs.post('/', validate({ body: S.devices.register }), h(devices.register));
 devs.delete('/', validate({ body: S.devices.unregister }), h(devices.unregister));
+// A test notification to the caller's own phones, with the outcome spelled
+// out — see `devices.test`.
+devs.post('/test', h(devices.test));
 
 router.use('/devices', devs);
 

@@ -19,6 +19,25 @@ function required(name) {
   return value.trim();
 }
 
+/**
+ * A variable's value without the quotes it may have been pasted with.
+ *
+ * `dotenv` strips the quotes around `KEY="value"` when it reads a file, so a
+ * local `.env` works with them. A hosting dashboard does no such thing: paste
+ * `"firebase-adminsdk@…"` or `"-----BEGIN PRIVATE KEY-----…"` into its
+ * variables page, quotes and all, and the quotes are part of the value. For a
+ * service account that is an email address and a key that are both subtly
+ * wrong — the server boots, signs people in, and every notification it tries
+ * to send is refused by Google.
+ */
+function unquote(value) {
+  const text = (value || '').trim();
+  const quote = text[0];
+  return text.length >= 2 && (quote === '"' || quote === "'") && text.endsWith(quote)
+    ? text.slice(1, -1).trim()
+    : text;
+}
+
 function num(name, fallback) {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -278,10 +297,12 @@ const env = {
    * below refuses is having *neither*.
    */
   firebase: {
-    projectId: (process.env.FIREBASE_PROJECT_ID || '').trim(),
-    clientEmail: (process.env.FIREBASE_CLIENT_EMAIL || '').trim(),
-    // Kept untrimmed: the PEM's own newlines matter.
-    privateKey: process.env.FIREBASE_PRIVATE_KEY || '',
+    // Unquoted — see [unquote]. A value copied out of a `.env` file and
+    // pasted into a host's variables page brings its quotes with it.
+    projectId: unquote(process.env.FIREBASE_PROJECT_ID),
+    clientEmail: unquote(process.env.FIREBASE_CLIENT_EMAIL),
+    // The PEM's own newlines matter, so only the wrapping is removed.
+    privateKey: unquote(process.env.FIREBASE_PRIVATE_KEY),
 
     /// How old a Firebase sign-in may be before this server stops accepting
     /// it. Firebase ID tokens live an hour; a token replayed forty minutes

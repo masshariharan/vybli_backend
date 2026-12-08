@@ -80,6 +80,36 @@ const devices = {
     const removed = await pushService.unregister(req.userId, req.body.token);
     return ok(res, { removed }, 'Device removed');
   },
+
+  /**
+   * Sends this account's own phones a test notification and reports the
+   * outcome — the one way to find out *why* notifications are not arriving
+   * without reading the server's log.
+   */
+  async test(req, res) {
+    const result = await pushService.sendTest(req.userId);
+    const message = !result.enabled
+      ? 'Push is disabled on this server: FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY are not set'
+      : result.devices === 0 && result.errors.length
+        ? 'Push is misconfigured on this server'
+        : result.devices === 0
+          ? 'No phone is registered for this account'
+        : result.errors.includes('messaging/mismatched-credential')
+          ? 'The Firebase service account this server uses is not allowed to send notifications (missing IAM role)'
+          : result.delivered === 0
+            ? 'Firebase refused every phone registered for this account'
+          : 'Test notification sent';
+    return ok(
+      res,
+      {
+        push_enabled: result.enabled,
+        devices: result.devices,
+        delivered: result.delivered,
+        errors: result.errors,
+      },
+      message
+    );
+  },
 };
 
 // ── Moderation ──────────────────────────────────────────────────────────────
