@@ -792,6 +792,27 @@ async function sendMessage(user, callId, text) {
   return message;
 }
 
+/**
+ * Tells the other side of a live call that this one is typing, or has
+ * stopped.
+ *
+ * Nothing is stored — it is worthless a second later — but who may send it
+ * is still checked, the same as [sendMessage]: only a participant, only on a
+ * connected call. Otherwise anyone could make a stranger's call screen show
+ * somebody typing.
+ */
+async function sendTyping(user, callId, isTyping) {
+  const call = await loadCall(callId);
+  if (call.callerId !== user.id && call.calleeId !== user.id) return;
+  if (call.status !== 'connected') return;
+  const peerId = call.callerId === user.id ? call.calleeId : call.callerId;
+  emitToUser(peerId, 'call:typing', {
+    call_id: callId,
+    user_id: user.id,
+    is_typing: Boolean(isTyping),
+  });
+}
+
 /** This call's chat so far, for a client that just (re)connected mid-call. */
 function recentMessages(callId) {
   return messagesByCall.get(callId) ?? [];
@@ -1450,6 +1471,7 @@ module.exports = {
   syncPresence,
   onMediaDisconnect,
   sendMessage,
+  sendTyping,
   recentMessages,
   loadCall,
   reconcileOnBoot,

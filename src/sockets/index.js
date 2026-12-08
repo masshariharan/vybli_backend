@@ -706,6 +706,16 @@ function registerCalls(io, socket) {
     })
   );
 
+  // Typing in the call's chat. No acknowledgement and no error: an indicator
+  // is not worth a round trip, and one that fails is simply not shown.
+  socket.on('call:typing', async ({ call_id: callId, is_typing: isTyping } = {}) => {
+    try {
+      if (callId) await callService.sendTyping(socket.user, callId, isTyping);
+    } catch {
+      // Nothing to report.
+    }
+  });
+
   // There is deliberately no `call:signal` or `call:media` here any more.
   //
   // Both used to exist: SDP and ICE were relayed through this socket, and mute
