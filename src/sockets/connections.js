@@ -21,6 +21,24 @@
 /** userId → Set of socket ids. */
 const socketsByUser = new Map();
 
+/**
+ * Accounts whose socket is still open on paper but has stopped answering.
+ *
+ * A phone that is switched off, loses signal, or has the app swiped away
+ * does not say goodbye: its socket simply goes quiet, and the server only
+ * finds out when a heartbeat goes unanswered — up to twenty seconds later.
+ * For all of that time the account read as connected, so it showed as online
+ * to everyone and a call to it was allowed to start ringing at a phone that
+ * was not there.
+ *
+ * When something proves the phone is not answering — a ring it never
+ * confirmed — the account goes in here, and [isConnected] says no at once,
+ * without waiting for the heartbeat to give up. It comes out the moment the
+ * socket shows any sign of life again, or a new one connects, so a phone that
+ * was only slow is back online by itself.
+ */
+const unresponsive = new Set();
+
 function add(userId, socketId) {
   let set = socketsByUser.get(userId);
   if (!set) {
@@ -28,6 +46,8 @@ function add(userId, socketId) {
     socketsByUser.set(userId, set);
   }
   set.add(socketId);
+  // A fresh connection is proof of life.
+  unresponsive.delete(userId);
 }
 
 /** Returns how many sockets this account still has open after removing this one. */
@@ -35,12 +55,37 @@ function remove(userId, socketId) {
   const set = socketsByUser.get(userId);
   if (!set) return 0;
   set.delete(socketId);
-  if (set.size === 0) socketsByUser.delete(userId);
+  if (set.size === 0) {
+    socketsByUser.delete(userId);
+    unresponsive.delete(userId);
+  }
   return set.size;
 }
 
+/**
+ * Whether this account can be reached right now: it has a socket, and that
+ * socket has not been caught failing to answer — see [unresponsive].
+ */
 function isConnected(userId) {
-  return (socketsByUser.get(userId)?.size ?? 0) > 0;
+  return (socketsByUser.get(userId)?.size ?? 0) > 0 && !unresponsive.has(userId);
+}
+
+/**
+ * The account's phone did not answer something it had to. Returns whether
+ * that is news — false when it was already marked, or has no socket at all.
+ */
+function markUnresponsive(userId) {
+  if (!socketsByUser.has(userId) || unresponsive.has(userId)) return false;
+  unresponsive.add(userId);
+  return true;
+}
+
+/**
+ * Something arrived from the account's phone. Returns whether it had been
+ * marked unresponsive — the caller then has presence to put right.
+ */
+function markAlive(userId) {
+  return unresponsive.delete(userId);
 }
 
 /** How many sockets `userId` has open — one per device with the app open. */
@@ -53,4 +98,12 @@ function connectedUserCount() {
   return socketsByUser.size;
 }
 
-module.exports = { add, remove, isConnected, socketCount, connectedUserCount };
+module.exports = {
+  add,
+  remove,
+  isConnected,
+  markUnresponsive,
+  markAlive,
+  socketCount,
+  connectedUserCount,
+};

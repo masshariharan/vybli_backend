@@ -159,6 +159,21 @@ function attachSockets(httpServer) {
     // asking "can this person be rung / are they online" must hear yes.
     connections.add(userId, socket.id);
 
+    // Any sign of life from this phone — an event, or its answer to the
+    // server's heartbeat — takes back an "unresponsive" mark and puts its
+    // presence right. See `connections.markUnresponsive`: a phone caught not
+    // answering a ring reads as offline until it is heard from again, and a
+    // phone that was only slow must not stay offline for that.
+    const alive = () => {
+      if (connections.markAlive(userId)) {
+        callService
+          .syncPresence(userId)
+          .catch((err) => console.error('[socket] presence resync failed', err));
+      }
+    };
+    socket.onAny(alive);
+    socket.conn.on('heartbeat', alive);
+
     handleConnect(io, socket).catch((err) =>
       console.error('[socket] connect failed', err)
     );

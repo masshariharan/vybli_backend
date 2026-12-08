@@ -1004,7 +1004,14 @@ async function finaliseBookkeeping(
     );
   }
 
-  if (status === 'missed') {
+  // A missed call is one the phone actually rang for. `ringDeliveredAt` is the
+  // phone's own confirmation that it did — so a call abandoned because the
+  // callee turned out not to be there at all (no confirmation: their socket
+  // was a dead one the server had not noticed yet) notifies nobody. That one
+  // used to send "Missed voice call" to a phone that was off or had the app
+  // closed: a notification about a call that never rang, to someone the app
+  // itself had just decided was offline.
+  if (status === 'missed' && updated.ringDeliveredAt) {
     writes.push(
       notificationService.notify({
         userId: call.calleeId,
@@ -1230,9 +1237,22 @@ function scheduleRingAckTimeout(callId) {
     try {
       const call = await prisma.call.findUnique({
         where: { id: callId },
-        select: { status: true, ringDeliveredAt: true },
+        select: { status: true, ringDeliveredAt: true, calleeId: true },
       });
       if (call?.status === 'ringing' && !call.ringDeliveredAt) {
+        // The phone had a socket and did not answer through it: it is not
+        // there — switched off, out of signal, the app swiped away — and the
+        // server has simply not noticed yet. Marked before the ring is
+        // abandoned, so that everything `finalise` does next reads the truth:
+        // their presence goes to offline now rather than when the heartbeat
+        // finally gives up, and the next call to them is refused up front
+        // instead of ringing at nothing for another ten seconds.
+        if (connections.markUnresponsive(call.calleeId)) {
+          console.info(
+            `[call] ${call.calleeId} did not confirm a ring — treating as offline ` +
+              'until their phone is heard from again'
+          );
+        }
         await abandonRing(callId);
       }
     } catch (err) {
