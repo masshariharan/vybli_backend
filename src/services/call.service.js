@@ -1411,6 +1411,27 @@ async function history(user, { direction, skip, take }) {
   // A call still ringing is not history yet.
   where = { AND: [where, { status: { notIn: ['ringing'] } }] };
 
+  // Nor, for the person who was called, is a call their phone never rang
+  // for. `ringDeliveredAt` is the phone's own confirmation that it showed the
+  // incoming call; without it the call was placed while they were offline —
+  // refused as unavailable, or cancelled by the caller before it got through
+  // — and they never saw a thing. Listing it as "Missed" the next time they
+  // open the app tells them about a call that, on their side, did not
+  // happen. The caller still has it in their own history: they did dial.
+  where = {
+    AND: [
+      where,
+      {
+        NOT: {
+          calleeId: user.id,
+          ringDeliveredAt: null,
+          connectedAt: null,
+          status: { in: ['missed', 'cancelled'] },
+        },
+      },
+    ],
+  };
+
   const [rows, total] = await Promise.all([
     prisma.call.findMany({
       where,
