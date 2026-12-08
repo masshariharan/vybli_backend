@@ -683,6 +683,67 @@ async function run() {
     { got: unconfirmedEnd }
   );
 
+  // A phone that did not confirm a ring is not there, whatever its socket
+  // says — so it reads as offline for everyone at once, rather than twenty
+  // seconds later when the heartbeat gives up, and the next call to it is
+  // refused up front instead of ringing at nothing for another ten seconds.
+  await new Promise((r) => setTimeout(r, 300));
+  const silentNow = await api('GET', `/users/${sleeper.id}`, { token: caller.token });
+  check(
+    'and the phone that never confirmed reads offline at once',
+    silentNow.data?.user?.status === 'offline',
+    { got: silentNow.data?.user?.status }
+  );
+  const refusedSilent = await emit(callerSocket, 'call:start', {
+    user_id: sleeper.id,
+    type: 'voice',
+  });
+  check(
+    'and the next call to it is refused up front, as offline',
+    refusedSilent?.success === false && refusedSilent?.error === 'CALLEE_OFFLINE',
+    { got: refusedSilent }
+  );
+
+  // Anything at all from the phone proves it is there after all — the app
+  // says `presence:here` when it returns to the front — and it is online, and
+  // callable, again.
+  sleeperSocket.emit('presence:here');
+  await new Promise((r) => setTimeout(r, 400));
+  const heardFrom = await api('GET', `/users/${sleeper.id}`, { token: caller.token });
+  check(
+    'heard from again, it is online again',
+    heardFrom.data?.user?.status === 'online',
+    { got: heardFrom.data?.user?.status }
+  );
+
+  // ── Leaving the screen: "away" takes the account offline before the
+  // socket has closed, and "here" brings it straight back ───────────────────
+  sleeperSocket.emit('presence:away');
+  await new Promise((r) => setTimeout(r, 400));
+  const awayNow = await api('GET', `/users/${sleeper.id}`, { token: caller.token });
+  check(
+    'saying "away" reads as offline at once, socket still open',
+    awayNow.data?.user?.status === 'offline' && sleeperSocket.connected,
+    { got: awayNow.data?.user?.status, connected: sleeperSocket.connected }
+  );
+  const refusedAway = await emit(callerSocket, 'call:start', {
+    user_id: sleeper.id,
+    type: 'voice',
+  });
+  check(
+    'and is not rung while away',
+    refusedAway?.success === false && refusedAway?.error === 'CALLEE_OFFLINE',
+    { got: refusedAway }
+  );
+  sleeperSocket.emit('presence:here');
+  await new Promise((r) => setTimeout(r, 400));
+  const hereNow = await api('GET', `/users/${sleeper.id}`, { token: caller.token });
+  check(
+    'and "here" brings it back online',
+    hereNow.data?.user?.status === 'online',
+    { got: hereNow.data?.user?.status }
+  );
+
   // ── Callee already on a call ──────────────────────────────────────────────
   const busyStart = await emit(callerSocket, 'call:start', { user_id: sleeper.id, type: 'voice' });
   const busyCallId = busyStart?.data?.call?.id;

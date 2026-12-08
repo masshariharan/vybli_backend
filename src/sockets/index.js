@@ -450,6 +450,50 @@ async function handleDisconnect(io, socket) {
 // ── Presence ────────────────────────────────────────────────────────────────
 
 function registerPresence(io, socket) {
+  /**
+   * "I am leaving the screen" — sent by the app the instant it stops being
+   * in front, before it is put in the background.
+   *
+   * The app closes its socket when it goes to the background, and that is
+   * what normally takes it offline. But a phone can freeze an app the moment
+   * it leaves the screen, before that close is ever sent — and then the
+   * socket just goes quiet, and this account showed as online, and was rung,
+   * for the twenty seconds it takes a heartbeat to give up. This arrives
+   * first, while the app can still speak, so the account goes offline now
+   * whether or not the close ever follows.
+   *
+   * Taken back by anything the phone sends next — the app says
+   * `presence:here` when it returns to the front, and that, like every other
+   * event, clears the mark (see `alive` in the connection handler). So
+   * pulling down the notification shade and letting it go again costs a
+   * moment of "offline", not a lost connection.
+   *
+   * Not during a call (leaving the screen mid-call is not leaving the call),
+   * and not when another of this account's devices is connected — that one
+   * is still here.
+   */
+  socket.on('presence:away', async () => {
+    socket.data.away = true;
+    try {
+      if (connections.socketCount(socket.userId) > 1) return;
+      if (await callService.getActive(socket.userId)) return;
+      // Back already — the app returned to the front while that was being
+      // looked up. Marking it now would leave it offline with nothing left
+      // to say otherwise.
+      if (!socket.data.away) return;
+      if (connections.markUnresponsive(socket.userId)) {
+        await callService.syncPresence(socket.userId);
+      }
+    } catch (err) {
+      console.error('[socket] presence:away failed', err);
+    }
+  });
+
+  /** "I am back." Nothing to do: arriving at all is what clears the mark. */
+  socket.on('presence:here', () => {
+    socket.data.away = false;
+  });
+
   /** Explicit override — going invisible without dropping the connection. */
   socket.on('presence:set', async ({ status } = {}, ack) => {
     try {
