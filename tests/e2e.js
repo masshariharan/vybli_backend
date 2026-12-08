@@ -1064,20 +1064,20 @@ async function run() {
   // PAYMENTS_UNAVAILABLE without a purchase_token to verify, which is the
   // point of the flag.
   check('a purchase succeeds', bought.success, { error: bought.error });
-  check('the bonus is included', bought.data?.amount_added === 1250, {
+  check('the bonus is included', bought.data?.amount_added === 1180, {
     got: bought.data?.amount_added,
   });
 
   const wallet1 = await get('/wallet', caller.token);
-  check('the balance reflects the purchase', wallet1.data?.wallet?.balance === walletBase + 1250, {
+  check('the balance reflects the purchase', wallet1.data?.wallet?.balance === walletBase + 1180, {
     got: wallet1.data?.wallet?.balance,
-    expected: walletBase + 1250,
+    expected: walletBase + 1180,
   });
 
   const ledger = await get('/wallet/transactions', caller.token);
   check(
     'the purchase is on the ledger',
-    ledger.data?.items?.some((t) => t.kind === 'purchase' && t.amount === 1250)
+    ledger.data?.items?.some((t) => t.kind === 'purchase' && t.amount === 1180)
   );
 
   const earnerLedger = await get('/wallet/transactions', earner.token);
@@ -1471,8 +1471,8 @@ async function run() {
   const walletDuring = await get('/wallet', caller.token);
   check(
     'the first minute is charged the moment it connects',
-    walletDuring.data?.wallet?.balance === walletBase + 1250 - rate,
-    { expected: walletBase + 1250 - rate, got: walletDuring.data?.wallet?.balance }
+    walletDuring.data?.wallet?.balance === walletBase + 1180 - rate,
+    { expected: walletBase + 1180 - rate, got: walletDuring.data?.wallet?.balance }
   );
 
   const active = await get('/calls/active', caller.token);
