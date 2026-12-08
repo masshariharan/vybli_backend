@@ -44,6 +44,14 @@ const adminAuth = require('../services/admin/auth.service');
 const connections = require('./connections');
 
 /**
+ * How long a phone has to answer "are you there?" before a call to it is
+ * refused as offline. A live phone answers in a few hundred milliseconds even
+ * on a poor connection; this is several times that, and still short enough
+ * that the caller is not left waiting.
+ */
+const PROBE_TIMEOUT_MS = 2_500;
+
+/**
  * The real-time layer.
  *
  * Two things travel over sockets rather than HTTP: **presence**, which is a
@@ -164,6 +172,10 @@ function attachSockets(httpServer) {
     // presence right. See `connections.markUnresponsive`: a phone caught not
     // answering a ring reads as offline until it is heard from again, and a
     // phone that was only slow must not stay offline for that.
+    // An app new enough to answer "are you there?" says so at the handshake —
+    // see the prober below. Older builds are simply never asked.
+    socket.data.canProbe = socket.handshake.auth?.probe === true;
+
     const alive = () => {
       if (connections.markAlive(userId)) {
         callService
@@ -191,6 +203,43 @@ function attachSockets(httpServer) {
   });
 
   // ── Bridge from the services ──────────────────────────────────────────────
+  // "Are you there?" — asked of a phone the instant before it is rung.
+  //
+  // A socket can be open on paper and dead in fact: the phone lost signal,
+  // was switched off, or had the app swiped away, and the heartbeat has not
+  // given up yet. Ringing it meant the caller watched a call start, sit
+  // there, and collapse ten seconds later. Asking first settles it in a
+  // moment — a live phone answers in a fraction of a second, a dead one
+  // never — so the caller is told "offline" straight away instead.
+  connections.setProber((userId) => {
+    const ids = io.sockets.adapter.rooms.get(roomFor(userId));
+    const capable = [];
+    for (const id of ids ?? []) {
+      const socket = io.sockets.sockets.get(id);
+      if (socket?.connected && socket.data.canProbe) capable.push(socket);
+    }
+    // Nobody who can answer the question — not the same as nobody there.
+    if (capable.length === 0) return Promise.resolve(null);
+
+    return new Promise((resolve) => {
+      let waiting = capable.length;
+      let settled = false;
+      for (const socket of capable) {
+        socket.timeout(PROBE_TIMEOUT_MS).emit('presence:probe', (err) => {
+          if (settled) return;
+          if (!err) {
+            // One device answering is enough: that is where the call rings.
+            settled = true;
+            resolve(true);
+          } else if (--waiting === 0) {
+            settled = true;
+            resolve(false);
+          }
+        });
+      }
+    });
+  });
+
   bus.on(RealtimeEvent.TO_USER, ({ userId, event, data }) => {
     io.to(roomFor(userId)).emit(event, data);
   });

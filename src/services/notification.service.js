@@ -47,7 +47,18 @@ async function wants(userId, kind) {
  * Returns null when the user has that kind switched off — callers do not
  * branch on it, they just call.
  */
-async function notify({ userId, kind, title, body = '', data = null, pushData = null }) {
+async function notify({
+  userId,
+  kind,
+  title,
+  body = '',
+  data = null,
+  pushData = null,
+  // False for a notification that belongs in the app only — recorded, and
+  // delivered over the socket to an app that is open, but never sent to the
+  // phone itself. See the missed-call notification in `call.service`.
+  push: toPhone = true,
+}) {
   if (!(await wants(userId, kind))) return null;
 
   const row = await prisma.notification.create({
@@ -75,16 +86,18 @@ async function notify({ userId, kind, title, body = '', data = null, pushData = 
   // Not awaited, and its failure cannot reach the caller: the notification is
   // already written and already delivered over the socket, and a push that
   // did not send is not a reason for a message to report itself unsent.
-  push
-    .sendNotification(userId, {
-      title,
-      body,
-      data: { kind, notification_id: row.id, ...(data ?? {}), ...(pushData ?? {}) },
-      // One row per conversation rather than one per message. Twenty from the
-      // same person replace each other; twenty from twenty people do not.
-      collapseKey: data?.conversation_id ? `chat_${data.conversation_id}` : null,
-    })
-    .catch((err) => console.error(`[push] ${kind} notification for ${userId}`, err));
+  if (toPhone) {
+    push
+      .sendNotification(userId, {
+        title,
+        body,
+        data: { kind, notification_id: row.id, ...(data ?? {}), ...(pushData ?? {}) },
+        // One row per conversation rather than one per message. Twenty from the
+        // same person replace each other; twenty from twenty people do not.
+        collapseKey: data?.conversation_id ? `chat_${data.conversation_id}` : null,
+      })
+      .catch((err) => console.error(`[push] ${kind} notification for ${userId}`, err));
+  }
 
   // Only account-level ones reach the timeline. Every message and every call
   // already sends a notification, so mirroring all of them would bury the

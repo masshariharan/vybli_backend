@@ -80,6 +80,25 @@ function markUnresponsive(userId) {
   return true;
 }
 
+let prober = null;
+
+/** Installed by the socket layer, which is the one that can reach a phone. */
+function setProber(fn) {
+  prober = fn;
+}
+
+/**
+ * Asks the account's phone, right now, whether it is there.
+ *
+ * `true` — it answered. `false` — it has a socket that can answer and did
+ * not, in time: the phone is gone and the server has not noticed yet.
+ * `null` — cannot tell: no socket layer, or an older app that does not answer
+ * the question (it is then left to the ring's own confirmation, as before).
+ */
+function probe(userId) {
+  return prober ? prober(userId) : Promise.resolve(null);
+}
+
 /**
  * Something arrived from the account's phone. Returns whether it had been
  * marked unresponsive — the caller then has presence to put right.
@@ -104,6 +123,8 @@ module.exports = {
   isConnected,
   markUnresponsive,
   markAlive,
+  setProber,
+  probe,
   socketCount,
   connectedUserCount,
 };

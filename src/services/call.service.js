@@ -211,6 +211,22 @@ function start(user, { userId: calleeId, type, isRandom = false, clientId } = {}
   return placing;
 }
 
+/**
+ * Refuses a call to a phone that is not answering — before it is rung.
+ *
+ * See `connections.probe`. A phone that can be asked and does not answer is
+ * marked unresponsive there and then, so its presence goes to offline for
+ * everyone and the next caller is refused instantly, without asking again.
+ */
+async function assertAnswering(calleeId) {
+  if ((await connections.probe(calleeId)) !== false) return;
+  if (connections.markUnresponsive(calleeId)) {
+    console.info(`[call] ${calleeId} did not answer a liveness check — treating as offline`);
+    syncPresence(calleeId).catch(() => {});
+  }
+  throw errors.calleeOffline();
+}
+
 async function startUnlocked(user, { calleeId, type, isRandom }) {
   // The callee first — reachable, online, not on another call (see
   // `relationship.assertCanCall`) — then the caller. All against the server's
@@ -234,6 +250,10 @@ async function startUnlocked(user, { calleeId, type, isRandom }) {
   // gender, so we conservatively fetch the balance (it may be unneeded for F-F calls).
   // Both sides' VIP discount, because either may be the one paying — a woman
   // calling a man is billed to him (see `callPricing.payerSide`).
+  //
+  // Alongside them, the callee's phone is asked whether it is actually there
+  // (see `assertAnswering`) — at the same time, so a phone that is costs the
+  // call nothing, and one that is not is refused before anything rings.
   const [callee, , callerBalance, callerDiscountPct, calleeDiscountPct, callerLevels] =
     await Promise.all([
       relationship.assertCanCall(user, calleeId, type),
@@ -249,6 +269,7 @@ async function startUnlocked(user, { calleeId, type, isRandom }) {
         where: { userId: user.id },
         select: { voiceLevel: true, videoLevel: true },
       }),
+      assertAnswering(calleeId),
     ]);
   const callerProfile = { ...user.profile, ...callerLevels };
 
@@ -1019,6 +1040,13 @@ async function finaliseBookkeeping(
         title: `Missed ${call.type} call`,
         body: `from ${updated.caller.profile?.name ?? 'someone'}`,
         data: { call_id: call.id, user_id: call.callerId },
+        // In the app only — never pushed to the phone. A call rings only an
+        // app that is open, so anything about a call arriving on a phone
+        // whose app is closed is, to the person holding it, a call
+        // notification for someone who is not there. They find the missed
+        // call in Recent Calls and in their notifications when they come
+        // back.
+        push: false,
       })
     );
   }
